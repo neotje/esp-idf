@@ -30,6 +30,7 @@
 #include "btc_a2dp_control.h"
 #include "btc_a2dp_sink.h"
 #include "btc_a2dp_source.h"
+#include "btc_av_codec_plugin.h"
 #include "esp_a2dp_api.h"
 #include "osi/alarm.h"
 
@@ -1459,22 +1460,45 @@ static void btc_av_reg_sep(uint8_t tsep, uint8_t seid, esp_a2d_mcc_t *mcc)
         param.a2d_sep_reg_stat.reg_state = ESP_A2D_SEP_REG_INVALID_STATE;
         btc_a2d_cb_to_app(ESP_A2D_SEP_REG_STATE_EVT, &param);
         BTC_TRACE_WARNING("%s: try to reg sep when a2dp not init or connected", __func__);
+        return;
     }
 
-    if (mcc->type == ESP_A2D_MCT_SBC) {
-        A2D_BldSbcInfo(A2D_MEDIA_TYPE_AUDIO, (tA2D_SBC_CIE *)&btc_av_sbc_default_config, btc_av_cb.codec_caps.info);
-        /* overwrite sbc cie */
-        memcpy(btc_av_cb.codec_caps.info + A2D_SBC_CIE_OFF, &mcc->cie, A2D_SBC_CIE_LEN);
+    /* Initialize codec plugin system */
+    btc_av_codec_plugin_init();
 
-        if (tsep == AVDT_TSEP_SNK) {
-            p_data_cback = bte_av_media_sink_callback;
+    /* Use codec plugin system to build capabilities */
+    const esp_a2d_codec_plugin_t *plugin = btc_av_codec_plugin_get(mcc->type);
+    
+    if (plugin != NULL) {
+        /* Build codec capabilities using plugin callback */
+        uint8_t codec_info[AVDT_CODEC_SIZE] = {0};
+        uint8_t codec_len = 0;
+        
+        if (btc_av_codec_bld_capability(mcc->type, mcc, codec_info, &codec_len) == ESP_OK) {
+            /* Copy built capabilities to device control block */
+            memcpy(btc_av_cb.codec_caps.info, codec_info, codec_len);
+            
+            /* Select appropriate callback based on role */
+            if (tsep == AVDT_TSEP_SNK) {
+                p_data_cback = bte_av_media_sink_callback;
+            } else {
+                p_data_cback = bte_av_media_source_callback;
+            }
+            
+            /* Register SEP with stack using built capabilities */
+            BTA_AvRegSEP(BTA_AV_CHNL_AUDIO, seid, tsep, 
+                        mcc->type, codec_info, p_data_cback);
+            
+            param.a2d_sep_reg_stat.reg_state = ESP_A2D_SEP_REG_SUCCESS;
+            btc_a2d_cb_to_app(ESP_A2D_SEP_REG_STATE_EVT, &param);
+            BTC_TRACE_DEBUG("%s: registered SEP seid=%d codec_type=%d", __func__, seid, mcc->type);
+        } else {
+            param.a2d_sep_reg_stat.reg_state = ESP_A2D_SEP_REG_FAIL;
+            btc_a2d_cb_to_app(ESP_A2D_SEP_REG_STATE_EVT, &param);
+            BTC_TRACE_ERROR("%s: failed to build capability for codec type %d", __func__, mcc->type);
         }
-        else {
-            p_data_cback = bte_av_media_source_callback;
-        }
-        BTA_AvRegSEP(BTA_AV_CHNL_AUDIO, seid, tsep, BTA_AV_CODEC_SBC, btc_av_cb.codec_caps.info, p_data_cback);
-    }
-    else {
+    } else {
+        /* Codec plugin not found */
         param.a2d_sep_reg_stat.reg_state = ESP_A2D_SEP_REG_UNSUPPORTED;
         btc_a2d_cb_to_app(ESP_A2D_SEP_REG_STATE_EVT, &param);
         BTC_TRACE_WARNING("%s: unsupported codec type %d", __func__, mcc->type);
