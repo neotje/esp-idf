@@ -332,6 +332,7 @@ if(CONFIG_BT_ENABLED)
                    "host/bluedroid/btc/profile/std/a2dp/btc_a2dp_source.c"
                    "host/bluedroid/btc/profile/std/a2dp/btc_a2dp_source_ext_codec.c"
                    "host/bluedroid/btc/profile/std/a2dp/btc_av.c"
+                   "host/bluedroid/btc/profile/std/a2dp/btc_av_codec_plugin.c"
                    "host/bluedroid/btc/profile/std/avrc/btc_avrc.c"
                    "host/bluedroid/btc/profile/std/avrc/bta_avrc_co.c"
                    "host/bluedroid/btc/profile/std/hf_ag/bta_ag_co.c"

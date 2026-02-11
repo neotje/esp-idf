@@ -256,6 +256,54 @@ typedef struct {
 } esp_a2d_audio_buff_t;                         /*!< struct to store audio data */
 
 /**
+ * @brief A2DP Codec Plugin Interface
+ *
+ * Allows registration of custom audio codecs for A2DP.
+ * Each codec plugin must implement 4 callbacks for capabilities building,
+ * decoder initialization, audio frame decoding, and cleanup.
+ */
+
+/* Callback: Build codec capability bytes in A2DP protocol format */
+typedef esp_err_t (*esp_a2d_bld_cap_cb_t)(
+    const esp_a2d_mcc_t *mcc,        /*!< User-provided media codec capabilities */
+    uint8_t *p_codec_info,           /*!< Output: codec info in A2DP protocol format */
+    uint8_t *p_codec_info_len        /*!< Output: byte length of codec info */
+);
+
+/* Callback: Initialize decoder context for a negotiated codec configuration */
+typedef esp_err_t (*esp_a2d_init_ctx_cb_t)(
+    const esp_a2d_mcc_t *mcc,        /*!< Negotiated codec configuration */
+    void **p_ctx                     /*!< Output: decoder context (codec-specific state) */
+);
+
+/* Callback: Decode one audio frame */
+typedef esp_err_t (*esp_a2d_decode_frame_cb_t)(
+    void *ctx,                       /*!< Decoder context */
+    const uint8_t *p_frame,          /*!< Input: encoded audio frame */
+    uint32_t frame_len,              /*!< Input: frame length in bytes */
+    uint8_t *p_pcm,                  /*!< Output: PCM buffer */
+    uint32_t *p_pcm_len              /*!< Input/Output: available/decoded PCM size in bytes */
+);
+
+/* Callback: Deinitialize decoder context */
+typedef void (*esp_a2d_deinit_ctx_cb_t)(void *ctx);
+
+/**
+ * @brief A2DP Codec Plugin Structure
+ *
+ * Register a custom codec by filling this structure and calling
+ * esp_a2d_register_codec_plugin().
+ */
+typedef struct {
+    uint8_t codec_type;                      /*!< Codec type (ESP_A2D_MCT_* or custom) */
+    const char *codec_name;                  /*!< Human-readable codec name ("AAC", "LDAC", etc.) */
+    esp_a2d_bld_cap_cb_t bld_cap_cb;        /*!< Callback: build capability bytes */
+    esp_a2d_decode_frame_cb_t decode_cb;    /*!< Callback: decode audio frame */
+    esp_a2d_init_ctx_cb_t init_ctx_cb;      /*!< Callback: initialize decoder */
+    esp_a2d_deinit_ctx_cb_t deinit_ctx_cb;  /*!< Callback: cleanup decoder */
+} esp_a2d_codec_plugin_t;
+
+/**
  * @brief A2DP state callback parameters
  */
 typedef union {
@@ -640,6 +688,41 @@ esp_err_t esp_a2d_source_connect(esp_bd_addr_t remote_bda);
  *
  */
 esp_err_t esp_a2d_source_disconnect(esp_bd_addr_t remote_bda);
+
+/**
+ * @brief           Register a custom audio codec plugin
+ *
+ * This function allows registering custom audio codecs (like AAC, LDAC, etc.)
+ * for A2DP streaming. Must be called before A2DP sink/source initialization.
+ *
+ * The codec plugin must implement 4 callbacks:
+ * 1. bld_cap_cb - Build codec capability bytes in A2DP protocol format
+ * 2. init_ctx_cb - Initialize decoder context for negotiated configuration
+ * 3. decode_cb - Decode individual audio frames
+ * 4. deinit_ctx_cb - Cleanup decoder context
+ *
+ * Example:
+ * @code
+ * esp_a2d_codec_plugin_t my_aac_plugin = {
+ *     .codec_type = ESP_A2D_MCT_M24,
+ *     .codec_name = "AAC",
+ *     .bld_cap_cb = my_aac_bld_cap,
+ *     .init_ctx_cb = my_aac_init_ctx,
+ *     .decode_cb = my_aac_decode_frame,
+ *     .deinit_ctx_cb = my_aac_deinit_ctx,
+ * };
+ * esp_a2d_register_codec_plugin(&my_aac_plugin);
+ * @endcode
+ *
+ * @param[in]       plugin: pointer to codec plugin structure with all callbacks implemented
+ *
+ * @return
+ *                  - ESP_OK: codec plugin registered successfully
+ *                  - ESP_ERR_INVALID_ARG: missing required fields or callbacks
+ *                  - ESP_ERR_NO_MEM: plugin registry full (max 8 plugins)
+ *
+ */
+esp_err_t esp_a2d_register_codec_plugin(const esp_a2d_codec_plugin_t *plugin);
 
 #ifdef __cplusplus
 }

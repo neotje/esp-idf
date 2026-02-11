@@ -497,4 +497,11 @@ esp_err_t esp_a2d_source_audio_data_send(esp_a2d_conn_hdl_t conn_hdl, esp_a2d_au
 
 #endif /* BTC_AV_SRC_INCLUDED */
 
-#endif /* #if BTC_AV_INCLUDED */
+/*
+ * A2DP Codec Plugin Registration
+ * (Implementation in btc_av_codec_plugin.c - just expose public API here)
+ */
+/* The actual implementation is in btc_av_codec_plugin.c,
+   this file just includes the header for the public API */
+
+#endif /* BTC_AV_INCLUDED */
