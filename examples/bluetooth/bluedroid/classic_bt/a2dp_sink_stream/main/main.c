@@ -6,6 +6,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 #include "esp_log.h"
 #include "esp_bt_device.h"
@@ -29,6 +30,119 @@ static const char local_device_name[] = CONFIG_EXAMPLE_LOCAL_DEVICE_NAME;
 enum {
     BT_APP_EVT_STACK_UP = 0,
 };
+
+#if CONFIG_EXAMPLE_USE_CUSTOM_CODEC_PLUGIN
+/********************************
+ * CUSTOM CODEC PLUGIN EXAMPLE
+ *******************************/
+
+static const char *CUSTOM_CODEC_TAG = "CUSTOM_CODEC";
+
+/* Custom decoder context - holds codec state */
+typedef struct {
+    uint32_t sample_rate;
+    uint8_t channels;
+    uint32_t frames_decoded;
+} custom_codec_context_t;
+
+/**
+ * @brief Build capability bytes for custom codec
+ */
+static esp_err_t custom_codec_bld_cap(const esp_a2d_mcc_t *mcc, uint8_t *p_codec_info, uint8_t *p_codec_info_len)
+{
+    ESP_LOGI(CUSTOM_CODEC_TAG, "Building capability bytes");
+    
+    /* Example: Simple SBC capability structure (8 bytes) */
+    p_codec_info[0] = 0xFF;  // Sampling frequency: all supported
+    p_codec_info[1] = 0xFF;  // Channel mode: all supported
+    p_codec_info[2] = 0x02;  // Block length
+    p_codec_info[3] = 0x35;  // Subbands and allocation method
+    p_codec_info[4] = 0x02;  // Min bitpool
+    p_codec_info[5] = 0xFA;  // Max bitpool (250)
+    p_codec_info[6] = 0x00;
+    p_codec_info[7] = 0x00;
+    
+    *p_codec_info_len = 8;
+    
+    ESP_LOGI(CUSTOM_CODEC_TAG, "Capability: %d bytes", *p_codec_info_len);
+    return ESP_OK;
+}
+
+/**
+ * @brief Initialize decoder context
+ */
+static esp_err_t custom_codec_init_ctx(const esp_a2d_mcc_t *mcc, void **p_ctx)
+{
+    ESP_LOGI(CUSTOM_CODEC_TAG, "Initializing decoder context");
+    
+    custom_codec_context_t *decoder_ctx = (custom_codec_context_t *)malloc(sizeof(custom_codec_context_t));
+    if (!decoder_ctx) {
+        ESP_LOGE(CUSTOM_CODEC_TAG, "Failed to allocate decoder context");
+        return ESP_ERR_NO_MEM;
+    }
+    
+    decoder_ctx->sample_rate = 44100;  // Example
+    decoder_ctx->channels = 2;          // Stereo
+    decoder_ctx->frames_decoded = 0;
+    
+    *p_ctx = decoder_ctx;
+    
+    ESP_LOGI(CUSTOM_CODEC_TAG, "Decoder initialized: %lu Hz, %d channels", 
+             decoder_ctx->sample_rate, decoder_ctx->channels);
+    return ESP_OK;
+}
+
+/**
+ * @brief Decode audio frame (NO ACTUAL DECODING - just logs)
+ */
+static esp_err_t custom_codec_decode_frame(void *ctx, const uint8_t *p_frame, uint32_t frame_len,
+                                           uint8_t *p_pcm, uint32_t *p_pcm_len)
+{
+    custom_codec_context_t *decoder_ctx = (custom_codec_context_t *)ctx;
+    
+    if (!decoder_ctx || !p_frame || !p_pcm || !p_pcm_len) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    
+    decoder_ctx->frames_decoded++;
+    
+    /* Log every 100th frame to avoid spam */
+    if (decoder_ctx->frames_decoded % 100 == 0) {
+        ESP_LOGI(CUSTOM_CODEC_TAG, "Frame #%lu: input=%lu bytes", 
+                 decoder_ctx->frames_decoded, frame_len);
+    }
+    
+    /* NO ACTUAL DECODING - set output to 0 to prevent audio playback */
+    *p_pcm_len = 0;
+    
+    return ESP_OK;
+}
+
+/**
+ * @brief Clean up decoder context
+ */
+static void custom_codec_deinit_ctx(void *ctx)
+{
+    custom_codec_context_t *decoder_ctx = (custom_codec_context_t *)ctx;
+    
+    if (decoder_ctx) {
+        ESP_LOGI(CUSTOM_CODEC_TAG, "Deinitializing decoder (decoded %lu frames total)", 
+                 decoder_ctx->frames_decoded);
+        free(decoder_ctx);
+    }
+}
+
+/* Custom codec plugin definition */
+static const esp_a2d_codec_plugin_t custom_codec_plugin = {
+    .codec_type = ESP_A2D_MCT_SBC,        // Using SBC type for this example
+    .codec_name = "CustomNoDecoder",      // Human-readable name
+    .bld_cap_cb = custom_codec_bld_cap,
+    .decode_cb = custom_codec_decode_frame,
+    .init_ctx_cb = custom_codec_init_ctx,
+    .deinit_ctx_cb = custom_codec_deinit_ctx
+};
+
+#endif /* CONFIG_EXAMPLE_USE_CUSTOM_CODEC_PLUGIN */
 
 /********************************
  * STATIC FUNCTION DECLARATIONS
@@ -117,6 +231,17 @@ static void bt_av_hdl_stack_evt(uint16_t event, void *p_param)
         esp_bt_gap_set_device_name(local_device_name);
         esp_bt_dev_register_callback(bt_app_dev_cb);
         esp_bt_gap_register_callback(bt_app_gap_cb);
+
+#if CONFIG_EXAMPLE_USE_CUSTOM_CODEC_PLUGIN
+        /* Register custom codec plugin (BEFORE esp_a2d_sink_init) */
+        ESP_LOGI(BT_AV_TAG, "Registering custom codec plugin (no-decode example)");
+        esp_err_t ret = esp_a2d_register_codec_plugin(&custom_codec_plugin);
+        if (ret == ESP_OK) {
+            ESP_LOGI(BT_AV_TAG, "Custom codec plugin registered successfully");
+        } else {
+            ESP_LOGE(BT_AV_TAG, "Failed to register custom codec plugin: 0x%x", ret);
+        }
+#endif
 
         esp_a2d_register_callback(&bt_app_a2d_cb);
         assert(esp_a2d_sink_init() == ESP_OK);

@@ -12,4 +12,12 @@ menu "A2DP Example Configuration"
         help
             If enable, Bluedroid stack will not decode A2DP audio data, user need to decode it in application layer.
 
+    config EXAMPLE_USE_CUSTOM_CODEC_PLUGIN
+        bool "Use Custom Codec Plugin (No-Decode Example)"
+        default y
+        help
+            Enable custom codec plugin example that demonstrates the A2DP codec plugin API.
+            This example receives audio frames but does not actually decode them (just logs).
+            Useful for testing the plugin system or as a starting point for custom codec implementations.
+
 endmenu
